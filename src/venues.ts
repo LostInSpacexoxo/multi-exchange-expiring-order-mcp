@@ -33,7 +33,27 @@ export interface Receipt {
   id: string;
   filled?: boolean;
 }
+type Terminal = "filled" | "cancelled";
+function terminal(state: string): Terminal {
+  const status = state.toLowerCase();
+  if (status === "filled" || status === "closed") return "filled";
+  check(
+    [
+      "cancelled",
+      "canceled",
+      "expired",
+      "expired_in_match",
+      "partiallyfilledcanceled",
+      "partial-canceled",
+      "rejected",
+      "failed",
+    ].includes(status),
+  );
+  return "cancelled";
+}
 export interface Market {
+  terminal(id: string): Promise<Terminal>;
+  asynchronousCancel?: boolean;
   ticker(): Promise<string>;
   book(): Promise<Book>;
   rules(): Promise<Rules>;
@@ -149,6 +169,15 @@ export function market(
           });
           return receipt(r.id, r.status === "closed");
         },
+        async terminal(id) {
+          const r = await c.getSpotOrder({
+            order_id: id,
+            currency_pair,
+            account: "spot",
+          });
+          same(id, r.id);
+          return terminal(r.status ?? "");
+        },
         async cancel(id) {
           same(
             id,
@@ -204,6 +233,16 @@ export function market(
               "200000",
             ).orderId,
           );
+        },
+        asynchronousCancel: true,
+        async terminal(id) {
+          const r = data(
+            await c.getHFOrderDetailsByOrderId({ orderId: id, symbol }),
+            "200000",
+          );
+          same(id, r.id);
+          check(r.active === false);
+          return r.cancelExist ? "cancelled" : "filled";
         },
         async cancel(orderId) {
           same(
@@ -283,6 +322,12 @@ export function market(
           check(r.success);
           return receipt(r.success_response?.order_id);
         },
+        asynchronousCancel: true,
+        async terminal(id) {
+          const { order } = await c.getOrder({ order_id: id });
+          same(id, order.order_id);
+          return terminal(order.status);
+        },
         async cancel(id) {
           const r = first((await c.cancelOrders({ order_ids: [id] })).results);
           check(r.success);
@@ -349,6 +394,12 @@ export function market(
             ? receipt(status.resting.oid)
             : receipt(status.filled.oid, true);
         },
+        async terminal(id) {
+          const result = await c.getOrderStatus({ oid: id });
+          check(result.status === "order");
+          same(id, result.order.order.oid);
+          return terminal(result.order.status);
+        },
         async cancel(id, assetId) {
           check(
             assetId !== undefined &&
@@ -413,6 +464,11 @@ export function market(
           check(r.txid.length === 1);
           return receipt(first(r.txid));
         },
+        async terminal(id) {
+          const r = kraken(await c.getOrders({ txid: id }))[id];
+          check(r);
+          return terminal(r.status);
+        },
         async cancel(txid) {
           check(kraken(await c.cancelOrder({ txid })).count === 1);
         },
@@ -461,6 +517,12 @@ export function market(
               }),
             ),
           );
+        },
+        asynchronousCancel: true,
+        async terminal(id) {
+          const r = htx(await c.getOrder({ orderId: id }));
+          same(id, r.id);
+          return terminal(r.state);
         },
         async cancel(orderId) {
           same(orderId, htx(await c.cancelOrderById({ orderId })));
@@ -519,6 +581,11 @@ export function market(
           });
           return receipt(r.orderId, r.status === "FILLED");
         },
+        async terminal(id) {
+          const r = await c.getOrder({ symbol, orderId: id });
+          same(id, r.orderId);
+          return terminal(r.status);
+        },
         async cancel(orderId) {
           same(orderId, (await c.cancelOrder({ symbol, orderId })).orderId);
         },
@@ -572,6 +639,14 @@ export function market(
             ).orderId,
           );
         },
+        asynchronousCancel: true,
+        async terminal(id) {
+          const r = first(
+            bybit(await c.getHistoricOrders({ ...params, orderId: id })).list,
+          );
+          same(id, r.orderId);
+          return terminal(r.orderStatus);
+        },
         async cancel(orderId) {
           same(
             orderId,
@@ -614,6 +689,12 @@ export function market(
           );
           check(r.sCode === "0");
           return receipt(r.ordId);
+        },
+        asynchronousCancel: true,
+        async terminal(id) {
+          const r = first(await c.getOrderDetails({ instId, ordId: id }));
+          same(id, r.ordId);
+          return terminal(r.state);
         },
         async cancel(ordId) {
           const r = first(await c.cancelOrder({ instId, ordId }));
@@ -669,6 +750,12 @@ export function market(
               "00000",
             ).orderId,
           );
+        },
+        asynchronousCancel: true,
+        async terminal(id) {
+          const r = first(data(await c.getSpotOrder({ orderId: id }), "00000"));
+          same(id, r.orderId);
+          return terminal(r.status);
         },
         async cancel(orderId) {
           same(

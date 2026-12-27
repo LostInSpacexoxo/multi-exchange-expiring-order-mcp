@@ -37,7 +37,7 @@ export type Placement =
 export interface Cancellation {
   id: string;
   dryRun: boolean;
-  status: "would-cancel" | "cancelled" | "retry" | "busy";
+  status: "would-cancel" | "filled" | "cancelled" | "retry" | "busy";
 }
 
 function credentials(venue: Venue): Credentials | undefined {
@@ -106,6 +106,11 @@ export class Orders {
     this.#live = options.live === true;
     const file =
       options.file ?? join(homedir(), ".expiring-orders", "journal.sqlite");
+    check(
+      !this.#live ||
+        (file.length > 0 && file !== ":memory:" && !file.startsWith("file:")),
+      "Live orders require a persistent journal",
+    );
     if (file !== ":memory:")
       mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
     this.#db = new DatabaseSync(file);
@@ -266,13 +271,21 @@ export class Orders {
       .run(now + 60000, id, row.proof, now);
     if (!claim.changes) return { id, dryRun: false, status: "busy" };
     try {
-      await market(row.venue, row.symbol, auth).cancel(
-        exchangeId,
-        assetId ?? undefined,
-      );
-      row.status = "cancelled";
+      const api = market(row.venue, row.symbol, auth);
+      // Some venues only acknowledge receipt of a cancel request. A lost
+      // response can also mean the order filled before we asked to cancel.
+      const acknowledged = await api
+        .cancel(exchangeId, assetId ?? undefined)
+        .then(
+          () => true,
+          () => false,
+        );
+      row.status =
+        acknowledged && !api.asynchronousCancel
+          ? "cancelled"
+          : await api.terminal(exchangeId);
       this.#save(row, auth);
-      return { id, dryRun: false, status: "cancelled" };
+      return { id, dryRun: false, status: row.status };
     } catch {
       this.#db
         .prepare("UPDATE orders SET leaseUntil=0 WHERE id=? AND proof=?")

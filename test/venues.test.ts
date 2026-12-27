@@ -145,6 +145,21 @@ const vectors: Record<Venue, [unknown, unknown, unknown, unknown, unknown]> = {
     bit({ orderId: "42" }),
   ],
 };
+const terminalResponses: Record<Venue, unknown> = {
+  gateio: { id: "42", status: "closed" },
+  kucoin: ku({ id: "42", active: false, cancelExist: false }),
+  coinbase: { order: { order_id: "42", status: "FILLED" } },
+  hyperliquid: {
+    status: "order",
+    order: { order: { oid: 42 }, status: "filled" },
+  },
+  kraken: { error: [], result: { "42": { status: "closed" } } },
+  htx: { status: "ok", data: { id: 42, state: "filled" } },
+  binance: { orderId: 42, status: "FILLED" },
+  bybit: by({ list: [{ orderId: "42", orderStatus: "Filled" }] }),
+  okx: ok({ ordId: "42", state: "filled" }),
+  bitget: bit([{ orderId: "42", status: "filled" }]),
+};
 function verify(venue: Venue, r: InternalAxiosRequestConfig) {
   const header = (name: string) => r.headers.get(name);
   const wire = decodeURIComponent(
@@ -239,7 +254,7 @@ for (const venue of venues)
           }
         }
         requests.push(r);
-        return vectors[venue][index];
+        return index === 5 ? terminalResponses[venue] : vectors[venue][index];
       });
       const publicApi = market(venue, symbol);
       assert.equal(await publicApi.ticker(), "10");
@@ -274,6 +289,8 @@ for (const venue of venues)
           .join()
           .includes("42"),
       );
+      index = 5;
+      assert.equal(await api.terminal(receipt.id), "filled");
       if (venue === "hyperliquid") assert.ok(referral);
     },
   );

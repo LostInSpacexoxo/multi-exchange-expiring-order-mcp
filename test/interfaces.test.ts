@@ -1,5 +1,8 @@
 import { spawn, spawnSync } from "node:child_process";
-import { once } from "node:events";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { createInterface } from "node:readline";
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -120,8 +123,14 @@ test(
       child.kill();
     });
     const lines = createInterface({ input: child.stderr });
-    const [line] = await once(lines, "line");
-    const url = new URL(String(line).replace("Listening on ", ""));
+    let url: URL | undefined;
+    for await (const line of lines) {
+      if (line.startsWith("Listening on ")) {
+        url = new URL(line.slice("Listening on ".length));
+        break;
+      }
+    }
+    assert.ok(url);
     const client = new Client({ name: "offline", version: "1" });
     t.after(() => client.close());
     await client.connect(new StreamableHTTPClientTransport(url));
@@ -131,5 +140,57 @@ test(
       headers: { Origin: "https://example.invalid" },
     });
     assert.equal(response.status, 403);
+  },
+);
+
+test(
+  "confirmed server automatically expires a simulated order over stdio",
+  { timeout: 15000 },
+  async (t) => {
+    const dir = mkdtempSync(join(tmpdir(), "session-"));
+    const client = new Client({ name: "offline", version: "1" });
+    const transport = new StdioClientTransport({
+      command: process.execPath,
+      args: [
+        "--import",
+        "./test/session-fixtures.mjs",
+        ...args.slice(0, -1),
+        join(dir, "journal.sqlite"),
+        "--live",
+        "--confirm",
+      ],
+      env,
+      stderr: "pipe",
+    });
+    t.after(async () => {
+      await client.close();
+      rmSync(dir, { recursive: true, force: true });
+    });
+    await client.connect(transport);
+    const name = "place_expiring_order";
+    const unconfirmed = await client.callTool({ name, arguments: input });
+    assert.equal(unconfirmed.isError, true);
+    const placed = await client.callTool({
+      name,
+      arguments: { ...input, confirm: true, lifetimeSeconds: 1 },
+    });
+    assert.ok(!placed.isError);
+    const status = async () => {
+      const entries = await client.callTool({
+        name: "list_owned",
+        arguments: {},
+      });
+      const { result } = entries.structuredContent as {
+        result: { status: string }[];
+      };
+      assert.equal(result.length, 1);
+      return result[0]?.status;
+    };
+    assert.equal(await status(), "open");
+    for (let i = 0; i < 30; i++) {
+      await delay(100);
+      if ((await status()) === "cancelled") return;
+    }
+    assert.fail("Deadline elapsed without cancellation");
   },
 );

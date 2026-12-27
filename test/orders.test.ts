@@ -141,3 +141,23 @@ test("uncertain submissions consume capacity and cancellation failures retry", a
   setFail(false);
   assert.equal((await orders.expire(true))[0]?.status, "cancelled");
 });
+test("a late fill is reconciled only from the same exchange ID", async (t) => {
+  const { orders, advance } = setup(t);
+  await orders.place(input, true);
+  advance(hour);
+  let orderId = 12;
+  intercept((r) => {
+    if (r.method === "delete") throw Error("already closed");
+    return { orderId, status: "FILLED" };
+  });
+  assert.equal((await orders.expire(true))[0]?.status, "retry");
+  orderId = 11;
+  assert.equal((await orders.expire(true))[0]?.status, "filled");
+  assert.deepEqual(await orders.expire(true), []);
+});
+test("live mode refuses disposable journals", () => {
+  assert.throws(
+    () => new Orders({ file: ":memory:", live: true }),
+    /persistent/,
+  );
+});
