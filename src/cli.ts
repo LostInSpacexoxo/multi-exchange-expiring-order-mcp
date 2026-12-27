@@ -65,7 +65,28 @@ async function main() {
   if (v.version) return console.log("0.1.0");
   const command = positionals[0] ?? "serve";
   check(positionals.length <= 1, "Expected one command");
-  check(command === "serve" || v.http === undefined, "--http requires serve");
+  // Never silently ignore a filter on an operation such as bulk expiry.
+  const allowed = new Set(["json", "db", "live", "confirm"]);
+  if (command === "serve") allowed.add("http");
+  if (command === "cancel-owned") allowed.add("id");
+  if (["preview", "place", "ticker", "rules", "book"].includes(command)) {
+    allowed.add("venue").add("symbol");
+  }
+  if (["preview", "place"].includes(command)) {
+    for (const key of [
+      "price",
+      "quantity",
+      "side",
+      "lifetime",
+      "post-only",
+      "limit",
+    ])
+      allowed.add(key);
+  }
+  check(
+    Object.keys(v).every((key) => allowed.has(key)),
+    "Option does not apply to this command",
+  );
   if (command === "ticker" || command === "book" || command === "rules")
     return output(
       await readMarkets(
@@ -76,6 +97,10 @@ async function main() {
     );
   const input = () => {
     check(!(v.limit && v["post-only"]), "Conflicting order types");
+    check(
+      /^\d+$/.test(v.lifetime ?? ""),
+      "Expected an integer lifetime in seconds",
+    );
     const parsed = orderSchema.safeParse({
       venue: v.venue,
       symbol: v.symbol,

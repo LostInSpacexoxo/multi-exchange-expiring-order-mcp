@@ -1,5 +1,5 @@
 import { createHmac, randomUUID } from "node:crypto";
-import { mkdirSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -104,8 +104,11 @@ export class Orders {
   readonly #live: boolean;
   constructor(options: Options = {}) {
     this.#live = options.live === true;
+    const defaultFile = join(homedir(), ".expiring-orders", "journal.sqlite");
+    // A first dry run should work even without a writable home directory.
     const file =
-      options.file ?? join(homedir(), ".expiring-orders", "journal.sqlite");
+      options.file ??
+      (this.#live || existsSync(defaultFile) ? defaultFile : ":memory:");
     check(
       !this.#live ||
         (file.length > 0 && file !== ":memory:" && !file.startsWith("file:")),
@@ -137,12 +140,19 @@ export class Orders {
       check(confirm === true, "Live operation requires confirmation");
   }
   #owned(dueOnly = false, id?: string) {
+    const filter =
+      id !== undefined
+        ? "WHERE id=?"
+        : dueOnly
+          ? "WHERE status='open' AND expiresAt<=?"
+          : "";
     const rows = this.#db
       .prepare(
-        `SELECT id,venue,symbol,side,price,quantity,postOnly,lifetimeSeconds,notional,createdAt,expiresAt,exchangeId,assetId,status,proof FROM orders WHERE (? IS NULL OR id=?) AND
- (?=0 OR (status='open' AND expiresAt<=?)) ORDER BY createdAt,rowid`,
+        `SELECT id,venue,symbol,side,price,quantity,postOnly,lifetimeSeconds,notional,
+         createdAt,expiresAt,exchangeId,assetId,status,proof FROM orders
+         ${filter} ORDER BY createdAt,rowid`,
       )
-      .all(id ?? null, id ?? null, +dueOnly, Date.now());
+      .all(...(filter ? [id ?? Date.now()] : []));
     return rows.flatMap((record) => {
       const row = {
         ...record,

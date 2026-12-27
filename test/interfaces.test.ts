@@ -56,6 +56,7 @@ test("CLI emits JSON and protects live execution", () => {
   assert.match(missing.stderr, /--confirm/);
   assert.equal(run("place", ...flags, "--api-key", "forbidden").status, 1);
   assert.deepEqual(JSON.parse(run("expire").stdout), []);
+  assert.equal(run("expire", "--id", "invalid").status, 1);
   assert.deepEqual(JSON.parse(run("list").stdout), []);
   assert.equal(run("cancel-owned", "--id", "123").status, 1);
 });

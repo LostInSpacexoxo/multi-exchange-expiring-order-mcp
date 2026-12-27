@@ -775,6 +775,15 @@ export const defaultSymbol = (v: Venue) =>
     : v === "coinbase" || v === "kraken"
       ? "BTC/USD"
       : "BTC/USDT";
+export type MarketResult<K extends Read> = { venue: Venue; symbol: string } & (
+  | { ok: true; data: Awaited<ReturnType<Market[K]>> }
+  | { ok: false; error: string }
+);
+export function readMarkets<K extends Read>(
+  kind: K,
+  symbol?: string,
+  venue?: Venue,
+): Promise<MarketResult<K>[]>;
 export async function readMarkets(kind: Read, symbol?: string, venue?: Venue) {
   check(reads.includes(kind), "Invalid data request");
   if (symbol !== undefined) symbolSchema.parse(symbol);

@@ -7,7 +7,13 @@ export {
   type Plan,
   type Rules,
 } from "./model.js";
-export { readMarkets, defaultSymbol, type Book, type Read } from "./venues.js";
+export {
+  readMarkets,
+  defaultSymbol,
+  type MarketResult,
+  type Book,
+  type Read,
+} from "./venues.js";
 export {
   Orders,
   disclosure,
