@@ -1,6 +1,6 @@
 import { RestClient as Gate } from "gateio-api";
 import { SpotClient as Kucoin } from "kucoin-api";
-import { CBAdvancedTradeClient } from "coinbase-api";
+import { CBAdvancedTradeClient, CBExchangeClient } from "coinbase-api";
 import { RestClient as Hyperliquid } from "@siebly/hyperliquid-api";
 import { SpotClient as Kraken } from "@siebly/kraken-api";
 import { SpotClient as Htx } from "@siebly/htx-api";
@@ -93,6 +93,13 @@ function htx<T>(res: { status: string; data: T }) {
   return res.data;
 }
 const network = { timeout: 10000, maxRedirects: 0 };
+export const sandboxVenues = new Set<Venue>([
+  "binance",
+  "bybit",
+  "coinbase",
+  "gateio",
+  "hyperliquid",
+]);
 
 export function market(
   venue: Venue,
@@ -100,6 +107,8 @@ export function market(
   auth?: Credentials,
   sandbox = false,
 ): Market {
+  if (sandbox)
+    check(!auth && sandboxVenues.has(venue), "Public sandbox unavailable");
   const [base, quote] = symbolSchema.parse(pair).split("/");
   const compact = pair.replace("/", ""),
     dashed = pair.replace("/", "-");
@@ -210,11 +219,21 @@ export function market(
         network,
       );
       const product_id = dashed;
+      // Advanced Trade's static sandbox lacks public market data.
+      const exchange = sandbox
+        ? new CBExchangeClient({ useSandbox: true }, network)
+        : undefined;
       return {
         async ticker() {
+          if (exchange)
+            return decimal(
+              (await exchange.getProductTicker({ product_id })).price,
+            );
           return decimal((await c.getPublicProduct({ product_id })).price);
         },
         async book() {
+          if (exchange)
+            return book(await exchange.getProductBook({ product_id }));
           const r = (await c.getPublicProductBook({ product_id, limit: 20 }))
             .pricebook;
           const level = ({ price, size }: { price: string; size: string }) => [
@@ -224,6 +243,15 @@ export function market(
           return book({ bids: r.bids.map(level), asks: r.asks.map(level) });
         },
         async rules() {
+          if (exchange) {
+            const r = await exchange.getProduct({ product_id });
+            check(r.id === product_id);
+            return {
+              priceStep: decimal(r.quote_increment),
+              quantityStep: decimal(r.base_increment),
+              tradable: r.status === "online",
+            };
+          }
           const r = await c.getPublicProduct({ product_id });
           check(r.product_id === product_id);
           return {

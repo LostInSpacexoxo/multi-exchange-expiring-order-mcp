@@ -287,3 +287,23 @@ test("a venue failure stays isolated and sanitized", async () => {
   assert.equal(results.filter((x) => x.ok).length, 1);
   assert.ok(!JSON.stringify(results).includes("sensitive"));
 });
+
+test("sandbox probe clients use separate hosts", async () => {
+  const hosts = {
+    binance: "testnet.binance.vision",
+    bybit: "api-testnet.bybit.com",
+    coinbase: "api-public.sandbox.exchange.coinbase.com",
+    gateio: "api-testnet.gateapi.io",
+    hyperliquid: "api.hyperliquid-testnet.xyz",
+  };
+  for (const v of Object.keys(hosts) as (keyof typeof hosts)[]) {
+    const seen = new Set<string>();
+    intercept((r) => {
+      seen.add(new URL(r.url!, r.baseURL).hostname);
+      throw new Error("stop");
+    });
+    const client = market(v, defaultSymbol(v), undefined, true);
+    await Promise.allSettled([client.book(), client.ticker(), client.rules()]);
+    assert.deepEqual([...seen], [hosts[v]]);
+  }
+});
