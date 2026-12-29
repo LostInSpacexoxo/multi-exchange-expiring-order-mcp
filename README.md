@@ -231,8 +231,6 @@ Raw JSON-RPC over stdio against `node dist/cli.js --db :memory:` on 29 Dec 2026,
 <- {"isError":true,"content":[{"type":"text","text":"Order exceeds $100"}]}
 -> tools/call ticker {"venue":"unknown"}
 <- {"isError":true,"content":[{"type":"text","text":"MCP error -32602: Input validation error: Invalid arguments for tool ticker: Invalid option: expected one of \"gateio\"|\"kucoin\"|\"coinbase\"|\"hyperliquid\"|\"kraken\"|\"htx\"|\"binance\"|\"bybit\"|\"okx\"|\"bitget\" at venue"}]}
--> tools/call place_expiring_order {"venue":"binance","symbol":"BTC/USDT","side":"buy","price":"12","quantity":"3","lifetimeSeconds":60,"apiKey":"forbidden"}
-<- {"isError":true,"content":[{"type":"text","text":"MCP error -32602: Input validation error: Invalid arguments for tool place_expiring_order: Unrecognized key: \"apiKey\""}]}
 -> tools/call nonexistent {}
 <- {"isError":true,"content":[{"type":"text","text":"MCP error -32602: Tool nonexistent not found"}]}
 stdin closed: {"code":0,"signal":null}
